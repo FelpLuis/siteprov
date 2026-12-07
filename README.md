@@ -53,19 +53,8 @@ Se o servidor estiver atrás de NAT, as portas **80** e **443** desse IP precisa
 
 No console do servidor, como root:
 
-O repositório é **privado**: o servidor precisa de um token do GitHub com leitura dele
-(GitHub → Settings → Developer settings → Fine-grained tokens → repositório `siteprov`, permissão **Contents: Read-only**).
-Sem o token, o download dá `404`.
-
 ```bash
-export GITHUB_TOKEN=COLE_O_TOKEN_AQUI
-```
-
-```bash
-curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" https://raw.githubusercontent.com/FelpLuis/siteprov/main/instalar-site.sh -o /root/instalar-site.sh
-```
-
-```bash
+curl -fsSL https://raw.githubusercontent.com/FelpLuis/siteprov/main/instalar-site.sh -o /root/instalar-site.sh
 EMAIL=comercial@updown.com.br bash /root/instalar-site.sh
 ```
 
@@ -86,7 +75,6 @@ Se o DNS ainda não tiver propagado, o site fica no ar em HTTP e o script avisa.
 | `DOMINIO` | `site.updown.com.br` | publicar em outro domínio |
 | `EMAIL` | (vazio) | e-mail de avisos do Let's Encrypt |
 | `BRANCH` | `main` | publicar outro branch do repositório |
-| `GITHUB_TOKEN` | (vazio) | token de leitura do repositório (obrigatório enquanto ele for privado) |
 | `SEM_SSL` | `0` | `1` pula o certificado HTTPS (só nginx) |
 | `CADDYFILE` | detectado | caminho do Caddyfile, se não for o padrão |
 
@@ -98,7 +86,7 @@ Exemplo: `DOMINIO=www.updowntelecom.com.br EMAIL=comercial@updown.com.br bash /r
 2. No console do servidor:
 
 ```bash
-GITHUB_TOKEN=COLE_O_TOKEN_AQUI bash /root/instalar-site.sh
+bash /root/instalar-site.sh
 ```
 
 A versão anterior fica guardada em `/var/www/site-updown.anterior-AAAAMMDD-HHMMSS`.
