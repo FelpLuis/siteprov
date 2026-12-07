@@ -425,6 +425,12 @@ def retorno_cielo(pay):
                     if pay.get(k)).strip()[:160]
 
 
+def nao_processado(pay):
+    """Status 0 (NotFinished) com codigo de erro (ex.: 002 Credenciais Invalidas): a Cielo recusou sem cobrar.
+    Status 0 sem codigo continua incerto."""
+    return int(pay.get('Status') or 0) == 0 and str(pay.get('ReturnCode') or '').strip() not in ('', '0', '00', '4', '6')
+
+
 def cielo_cobrar(pedido, centavos, nome, token, bandeira, documento=''):
     cartao = {'PaymentToken': token}
     if bandeira:
@@ -493,8 +499,8 @@ def _resolver_incerto(ult, valor):
     st = int(pay.get('Status') or 0)
     if st == 2:
         return _finalizar_aprovado(ult, pay, valor)
-    if st in (3, 10, 11, 13):
-        _diario_gravar(dict(ult, status='negado', retorno=str(pay.get('ReturnCode') or '')))
+    if st in (3, 10, 11, 13) or nao_processado(pay):
+        _diario_gravar(dict(ult, status='negado', retorno=str(pay.get('ReturnCode') or ''), obs=retorno_cielo(pay)))
         return None
     raise ErroCielo('pagamento anterior ainda em analise (status %s)' % st)
 
@@ -558,6 +564,10 @@ def cartao_pagar(sessao, id_fatura, token, bandeira, documento='', titular=''):
             st = int(pay.get('Status') or 0)
             if st == 2:
                 return 200, _finalizar_aprovado(base, pay, valor)
+            if nao_processado(pay):
+                _diario_gravar(dict(base, status='erro', pagamento=str(pay.get('PaymentId') or ''), obs='nao processado: %s' % retorno_cielo(pay)))
+                sys.stderr.write('cartao: pedido %s nao processado pela Cielo: %s\n' % (pedido, retorno_cielo(pay)))
+                return 200, {'status': 'negado', 'mensagem': 'A operadora não processou o pagamento e nada foi cobrado. Tente mais tarde ou pague com Pix ou boleto.'}
             if st in (0, 1, 12):
                 _diario_gravar(dict(base, status='incerto', pagamento=str(pay.get('PaymentId') or ''), obs='status %s %s' % (st, retorno_cielo(pay))))
                 sys.stderr.write('cartao: pedido %s status %s %s\n' % (pedido, st, retorno_cielo(pay)))
