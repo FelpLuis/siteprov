@@ -33,6 +33,7 @@ siteprov/
 | `/contato` | Contato |
 | `/manual-do-cliente` | Manual do cliente |
 | `/trabalhe-conosco` | Trabalhe conosco |
+| `/central` | Central do Assinante (login, faturas, Pix, cartão, contratos, consumo) — ver `central/README.md` |
 
 ## Publicar no servidor (primeira vez)
 
@@ -146,7 +147,7 @@ python3 -c "import re,hashlib,base64;h=open('site/central/index.html').read();[p
 Continuam vindo de fora e não fazem parte deste repositório:
 
 - Chat **Opa! Suite** — `opasuite.updown.com.br`
-- **Central do Assinante (IXC)** — `ixc.updown.com.br`
+- **IXC** — `ixc.updown.com.br` (só o serviço `central/central_api.py` fala com ele; os links "Central do Cliente", "2ª Via de Boleto" e "Área do cliente" levam para `/central`)
 - **VLibras** (acessibilidade em Libras)
 - **Google Fonts** (Inter), **Google Tag Manager / Analytics** e **Meta Pixel**
 
@@ -154,4 +155,5 @@ Continuam vindo de fora e não fazem parte deste repositório:
 
 - O Caddyfile pode ter `CADDYFILE=/caminho/do/arquivo` informado na execução, se não for o padrão.
 - 24 logos de canais em `.png` (pasta `site/images/grade` e `site/images/canais`) davam erro 404 no site de origem. Eles foram gerados a partir das versões `.webp` que já existiam. Além disso, o nginx entrega o `.webp` caso algum `.png` dessas pastas não exista.
+- `site/central/index.html` foi feita a partir de `site/contato/index.html` (mesmo cabeçalho/rodapé Astro); o conteúdo vem de `assets/updown-central.js`. Os links para `/central` também foram trocados em `_astro/Header.*.js` e `_astro/Footer.*.js`.
 - O código-fonte em Astro não está aqui: este repositório guarda o site já gerado. Mudanças de layout feitas no projeto Astro precisam ser geradas de novo (`npm run build`) e o conteúdo de `dist/` copiado para `site/`.

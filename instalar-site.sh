@@ -158,9 +158,10 @@ CSP_CENTRAL="frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
 CIELO="https://www.pagador.com.br https://transactionsandbox.pagador.com.br"
 CSP_CENTRAL_RO="default-src 'self'; \
 script-src 'self' 'wasm-unsafe-eval' \
-'sha256-PrxU4LYLjczhrZQ/aInZ5yYRr1XgqfVOwol7xUMG1zg=' 'sha256-hsS82v4qLKVEOlg0twsfnyRylTmaw15dYyQg42jEl6s=' \
-'sha256-VuCOpBO1UTAV9G4x9wsf6KskRufmbgsXeT74L4N5Wdo=' 'sha256-Rn+X4r4iOq2yuu3hZGSkNj26UJJ1X8He35eYeD4teIY=' \
-'sha256-mUFIfAZLLUwCXDkSvUYUVckDTor8NeOw/QLyoikLEuE=' 'sha256-T/IFI5GIph4E0ISECvJEZo9480irD2xdfMe6ayKL+rE=' \
+'sha256-RlxGXf6tvuoH2yWW/rO8OxUhlVh+5xeuDaRCou4HxHY=' 'sha256-QzWFZi+FLIx23tnm9SBU4aEgx4x8DsuASP07mfqol/c=' \
+'sha256-U7a72oKuFFz8D7GUHLA1NZ0ciymHmDOc9T9aVDg2rWU=' 'sha256-Q2BPg90ZMplYY+FSdApNErhpWafg2hcRRbndmvxuL/Q=' \
+'sha256-BF0290pkb3jxQsE7z00xR8Imp8X34FLC88L0lkMnrGw=' 'sha256-+b+NUYvjYMDbFe77EB3ypJ0YQ/MiSq32I6KWqQDRFVA=' \
+'sha256-VuCOpBO1UTAV9G4x9wsf6KskRufmbgsXeT74L4N5Wdo=' 'sha256-iw9rAvxsrE9kxWa7m1twZMOstvt1ZO0AzWcSZovdBf8=' \
 $CIELO https://www.googletagmanager.com https://*.google-analytics.com https://vlibras.gov.br https://*.vlibras.gov.br https://opasuite.updown.com.br; \
 style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://vlibras.gov.br https://opasuite.updown.com.br; \
 font-src 'self' data: https://fonts.gstatic.com https://vlibras.gov.br; \
