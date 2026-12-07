@@ -164,12 +164,6 @@
 }
 
 /* ---------- tela de login sem rolagem: cabe inteira na altura da tela ---------- */
-body.ca-so-login{overflow:hidden}
-body.ca-so-login .app-raiz{height:100vh;height:100dvh;min-height:0;display:flex;flex-direction:column;overflow:hidden}
-body.ca-so-login .app-raiz>footer{display:none}
-body.ca-so-login .app-raiz>header{flex:0 0 auto}
-body.ca-so-login .app-raiz>section{flex:1 1 auto;min-height:0;display:flex;align-items:safe center;padding-top:0!important;overflow-y:auto}
-body.ca-so-login .app-raiz>section>div{width:100%}
 body.ca-so-login #central-app{min-height:0}
 body.ca-so-login .ca-lado{display:none}
 body.ca-so-login .ca-entrada{min-height:0}
