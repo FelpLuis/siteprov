@@ -46,6 +46,8 @@ IXC_BAIXA_TIPO=...              # tipo de recebimento usado para cartão no seu 
 
 - Conferir a configuração sem cobrar nada: `python3 /opt/updown-central/central_api.py --testar-cartao`
 - Pagamentos aprovados sem baixa ou com resultado incerto: `python3 /opt/updown-central/central_api.py --pendencias`
+- Mesmo que `--pendencias`, mas pergunta à Cielo o resultado de cada pedido incerto, com o código de retorno (o motivo da recusa): `python3 /opt/updown-central/central_api.py --consultar`
+- Motivo de cada cartão não aprovado (código de retorno da Cielo): `journalctl -u updown-central | grep cartao:`
 - Registro de todas as tentativas (sem dados de cartão): `/var/lib/updown-central/cartao.jsonl`
 - Faturas vencidas não aceitam cartão (o valor com juros vem do boleto/Pix). Para aceitar: `CARTAO_ACEITA_VENCIDA=1`.
 - O usuário de API do IXC precisa de permissão em `fn_areceber_recebimentos_baixas_novo` para a baixa automática.

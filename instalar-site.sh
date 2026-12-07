@@ -3,7 +3,7 @@
 # Repositorio: https://github.com/FelpLuis/siteprov
 # Uso (como root, no console do servidor):
 #   curl -fsSL https://raw.githubusercontent.com/FelpLuis/siteprov/main/instalar-site.sh -o /root/instalar-site.sh
-#   bash /root/instalar-site.sh
+#   GITHUB_TOKEN=... bash /root/instalar-site.sh     (repositorio privado: token com leitura)
 # Variaveis opcionais:
 #   DOMINIO=site.updown.com.br  EMAIL=voce@updown.com.br  SEM_SSL=1
 set -euo pipefail
@@ -58,10 +58,16 @@ else
 fi
 
 # 3. Baixa o site do GitHub
+# Repositorio privado: informe GITHUB_TOKEN (token com leitura do repositorio) e o download vai pela API.
+AUTH=()
+if [ -n "${GITHUB_TOKEN:-}" ]; then
+  URL_TAR="${URL_TAR:-https://api.github.com/repos/$REPO/tarball/$BRANCH}"
+  AUTH=(-H "Authorization: Bearer $GITHUB_TOKEN")
+fi
 URL_TAR="${URL_TAR:-https://github.com/$REPO/archive/refs/heads/$BRANCH.tar.gz}"
 verde "[2/5] Baixando o site de github.com/$REPO ($BRANCH)..."
 TMP=$(mktemp -d)
-curl -fsSL --max-time 300 "$URL_TAR" -o "$TMP/site.tar.gz" || erro "nao consegui baixar $URL_TAR. Verifique a saida do servidor para a internet."
+curl -fsSL --max-time 300 "${AUTH[@]}" "$URL_TAR" -o "$TMP/site.tar.gz" || erro "nao consegui baixar $URL_TAR. Se o repositorio for privado, rode com GITHUB_TOKEN=... (ver README). Senao, verifique a saida do servidor para a internet."
 tar -xzf "$TMP/site.tar.gz" -C "$TMP"
 ORIGEM=$(find "$TMP" -mindepth 2 -maxdepth 2 -type d -name site | head -1)
 [ -n "$ORIGEM" ] && [ -f "$ORIGEM/index.html" ] || erro "o repositorio nao tem a pasta site/ com index.html"

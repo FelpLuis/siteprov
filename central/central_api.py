@@ -419,6 +419,12 @@ def cielo_consultar(pedido):
     return achado
 
 
+def retorno_cielo(pay):
+    """Codigo e mensagem de retorno da Cielo (o motivo de uma transacao nao aprovada)."""
+    return ' '.join(str(pay.get(k) or '') for k in ('ReturnCode', 'ReturnMessage', 'ProviderReturnCode', 'ProviderReturnMessage')
+                    if pay.get(k)).strip()[:160]
+
+
 def cielo_cobrar(pedido, centavos, nome, token, bandeira, documento=''):
     cartao = {'PaymentToken': token}
     if bandeira:
@@ -553,9 +559,11 @@ def cartao_pagar(sessao, id_fatura, token, bandeira, documento='', titular=''):
             if st == 2:
                 return 200, _finalizar_aprovado(base, pay, valor)
             if st in (0, 1, 12):
-                _diario_gravar(dict(base, status='incerto', pagamento=str(pay.get('PaymentId') or ''), obs='status %s' % st))
+                _diario_gravar(dict(base, status='incerto', pagamento=str(pay.get('PaymentId') or ''), obs='status %s %s' % (st, retorno_cielo(pay))))
+                sys.stderr.write('cartao: pedido %s status %s %s\n' % (pedido, st, retorno_cielo(pay)))
                 return 202, {'status': 'incerto', 'mensagem': 'A operadora ainda está analisando o pagamento. NÃO pague de novo: a fatura será atualizada.'}
             _diario_gravar(dict(base, status='negado', retorno=str(pay.get('ReturnCode') or ''), obs=str(pay.get('ReturnMessage') or '')[:120]))
+            sys.stderr.write('cartao: pedido %s negado, status %s %s\n' % (pedido, st, retorno_cielo(pay)))
             return 200, {'status': 'negado', 'mensagem': 'Pagamento não autorizado pelo banco emissor. Confira os dados ou use outro cartão.'}
         if 400 <= cod < 500:                                   # requisicao recusada: nada foi cobrado
             det = j[0].get('Message') if isinstance(j, list) and j and isinstance(j[0], dict) else ''
@@ -835,7 +843,7 @@ def testar_cartao():
         print('  [FALHA] Silent Order Post:', e)
 
 
-def pendencias():
+def pendencias(consultar=False):
     ult = {}
     for r in _diario_ler():
         ult[(r.get('ambiente'), r.get('pedido'))] = r
@@ -847,14 +855,21 @@ def pendencias():
               (r.get('centavos') or 0) / 100.0, r.get('pedido'),
               {'baixa_pendente': 'PAGO na Cielo, FALTA a baixa no IXC', 'aprovado': 'PAGO na Cielo, FALTA a baixa no IXC'}.get(r.get('status'), 'resultado INCERTO: confira no portal da Cielo'),
               r.get('obs', '')))
+        if consultar and r.get('status') in ('iniciado', 'incerto'):
+            try:
+                pay = cielo_consultar(r.get('pedido'))
+                print('    Cielo agora:', 'pedido NAO existe (nada foi cobrado)' if pay is None else
+                      'status %s %s' % (pay.get('Status'), retorno_cielo(pay)))
+            except ErroCielo as e:
+                print('    Cielo agora: falha na consulta:', e)
 
 
 if __name__ == '__main__':
     if len(sys.argv) > 1 and sys.argv[1] == '--testar-cartao':
         testar_cartao()
         sys.exit(0)
-    if len(sys.argv) > 1 and sys.argv[1] == '--pendencias':
-        pendencias()
+    if len(sys.argv) > 1 and sys.argv[1] in ('--pendencias', '--consultar'):
+        pendencias(consultar=sys.argv[1] == '--consultar')
         sys.exit(0)
     if len(sys.argv) > 1 and sys.argv[1] == '--testar':
         testar(sys.argv[2] if len(sys.argv) > 2 else None)
