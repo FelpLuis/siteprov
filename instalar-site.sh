@@ -224,6 +224,7 @@ $DOMINIO {
 	@oculto path_regexp oculto /\\.
 	respond @oculto 404
 
+	# _astro/ fica 1 ano no navegador: ao editar um arquivo dali, troque o nome dele (e as referencias)
 	header /_astro/* Cache-Control "public, max-age=31536000, immutable"
 	@estatico path *.webp *.png *.jpg *.jpeg *.svg *.ico *.mp4 *.pdf
 	header @estatico Cache-Control "public, max-age=2592000"
