@@ -19,7 +19,7 @@
     if (corpo) { op.headers['Content-Type'] = 'application/json'; op.body = JSON.stringify(corpo); }
     return fetch(API + rota, op).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (j) {
-        if (r.status === 401 && rota !== '/login') { st.fase = 'login'; st.eu = null; st.erro = rota === '/eu' ? '' : (j.mensagem || ''); desenha(); }
+        if (r.status === 401 && rota !== '/login') { st.fase = 'login'; st.eu = null; st.erro = rota === '/eu' ? '' : (j.mensagem || ''); contato(); desenha(); }
         if (!r.ok) { var e = new Error(j.mensagem || ('A Central não respondeu como esperado (código ' + r.status + '). Tente novamente em instantes.')); e.status = r.status; throw e; }
         return j;
       });
@@ -217,7 +217,7 @@
 
   function abrirChat() {
     contato();
-    var ico = document.querySelector('.opa_ico');
+    var ico = document.querySelector('#opa-widget-root .opa-widget-button');
     if (ico) ico.click();
     else window.open(WA + encodeURIComponent('Olá! Sou cliente UPDOWN (cadastro nº ' + (st.eu ? st.eu.id : '') + ') e preciso de atendimento.'), '_blank', 'noopener');
   }
