@@ -1,20 +1,36 @@
 #!/usr/bin/env bash
-# Instala o site estatico da UpDown no nginx e publica em site.updown.com.br
+# Instala o site estatico da UpDown (Caddy ou nginx) em um de dois ambientes:
+#   previa (padrao): site.updown.com.br
+#   producao:        updown.com.br, upsolution.com.br e updowntelecom.com.br (com e sem www)
 # Repositorio: https://github.com/FelpLuis/siteprov
 # Uso (como root, no console do servidor):
 #   curl -fsSL https://raw.githubusercontent.com/FelpLuis/siteprov/main/instalar-site.sh -o /root/instalar-site.sh
-#   bash /root/instalar-site.sh
+#   bash /root/instalar-site.sh                      (previa)
+#   AMBIENTE=producao bash /root/instalar-site.sh    (producao)
 # Variaveis opcionais:
-#   DOMINIO=site.updown.com.br  EMAIL=voce@updown.com.br  SEM_SSL=1
+#   DOMINIO="dominio1 dominio2"  EMAIL=voce@updown.com.br  SEM_SSL=1
 set -euo pipefail
 
-DOMINIO="${DOMINIO:-site.updown.com.br}"
+AMBIENTE="${AMBIENTE:-previa}"
+DESTINO_PRODUCAO="/var/www/updown-producao"
+case "$AMBIENTE" in
+  previa)
+    DOMINIO="${DOMINIO:-site.updown.com.br}"
+    NOME="site-updown"
+    DESTINO="/var/www/site-updown" ;;
+  producao)
+    DOMINIO="${DOMINIO:-updown.com.br www.updown.com.br upsolution.com.br www.upsolution.com.br updowntelecom.com.br www.updowntelecom.com.br}"
+    # nao pode comecar com "site-updown": versoes antigas deste script apagam do Caddyfile todo bloco com esse prefixo
+    NOME="updown-producao"
+    DESTINO="$DESTINO_PRODUCAO" ;;
+  *) echo "ERRO: AMBIENTE deve ser previa ou producao (veio '$AMBIENTE')" >&2; exit 1 ;;
+esac
+read -ra DOMINIOS <<< "$DOMINIO"
 EMAIL="${EMAIL:-}"
 REPO="${REPO:-FelpLuis/siteprov}"
 BRANCH="${BRANCH:-main}"
-DESTINO="/var/www/site-updown"
-CONF="/etc/nginx/sites-available/site-updown"
-SNIP_CENTRAL="/etc/nginx/snippets/site-updown-central.conf"
+CONF="/etc/nginx/sites-available/$NOME"
+SNIP_CENTRAL="/etc/nginx/snippets/$NOME-central.conf"
 
 verde(){ printf '\033[32m%s\033[0m\n' "$*"; }
 amarelo(){ printf '\033[33m%s\033[0m\n' "$*"; }
@@ -79,7 +95,12 @@ rm -f "$DESTINO/.htaccess"   # so vale para Apache
 CENTRAL_SRC="$(dirname "$ORIGEM")/central/central_api.py"
 ENVF="/etc/updown-central.env"
 PORTA_CENTRAL=8797
-if [ -f "$CENTRAL_SRC" ] && command -v python3 >/dev/null; then
+if [ "$AMBIENTE" = previa ] && [ -d "$DESTINO_PRODUCAO" ] && [ -f "$ENVF" ]; then
+  # um servico so (um registro de pagamentos): depois que a producao existe, a previa apenas o usa
+  PORTA_CENTRAL=$(grep -E '^CENTRAL_PORTA=[0-9]+$' "$ENVF" | tail -1 | cut -d= -f2 || true)
+  PORTA_CENTRAL="${PORTA_CENTRAL:-8797}"
+  amarelo "  Servico da Central mantido como esta: ele e da producao (atualize com AMBIENTE=producao)."
+elif [ -f "$CENTRAL_SRC" ] && command -v python3 >/dev/null; then
   verde "  Instalando o servico da Central do Assinante..."
   mkdir -p /opt/updown-central
   install -m 644 "$CENTRAL_SRC" /opt/updown-central/central_api.py
@@ -178,6 +199,23 @@ if [ "${CSP_FORCAR:-0}" = 1 ]; then CSP_CENTRAL="$CSP_CENTRAL_RO"; CSP_CENTRAL_R
 CADDY_RO=""
 [ -n "$CSP_CENTRAL_RO" ] && CADDY_RO="		Content-Security-Policy-Report-Only \"$CSP_CENTRAL_RO\""
 
+# A previa fica fora dos buscadores
+CADDY_NOINDEX=""; NGINX_NOINDEX=""
+if [ "$AMBIENTE" = previa ]; then
+  CADDY_NOINDEX='		X-Robots-Tag "noindex, nofollow"'
+  NGINX_NOINDEX='    add_header X-Robots-Tag "noindex, nofollow" always;'
+fi
+
+mostra_dns(){
+  local d ip
+  IP_PUB=$(curl -s4 --max-time 8 https://api.ipify.org || true)
+  echo "  IP publico deste servidor: ${IP_PUB:-?}"
+  for d in "${DOMINIOS[@]}"; do
+    ip=$(getent ahostsv4 "$d" | awk 'NR==1{print $1}' || true)
+    printf '  %-28s aponta para %s\n' "$d" "${ip:-(ainda nao resolve)}"
+  done
+}
+
 # ---------- Modo Caddy (servidor do NIA) ----------
 if [ "$MODO" = caddy ]; then
   # descobre o Caddyfile em uso
@@ -189,21 +227,23 @@ if [ "$MODO" = caddy ]; then
   if ! systemctl is-active --quiet caddy || [ ! -f "$CADDYFILE" ]; then
     erro "o caddy nao esta rodando como servico do sistema com $CADDYFILE (pode estar em Docker). Me mande a saida de: systemctl status caddy --no-pager; ps aux | grep -i [c]addy"
   fi
-  verde "[3/5] Adicionando $DOMINIO ao Caddy ($CADDYFILE)..."
+  verde "[3/5] Adicionando $AMBIENTE ($DOMINIO) ao Caddy ($CADDYFILE)..."
   BKP="$CADDYFILE.bkp-$(date +%Y%m%d-%H%M%S)"
   cp -a "$CADDYFILE" "$BKP"
   echo "  Copia de seguranca: $BKP"
   NOVO=$(mktemp)
   # remove bloco antigo deste script (se existir) e acrescenta o novo
-  awk '/^# >>> site-updown/{f=1} !f{print} /^# <<< site-updown/{f=0}' "$CADDYFILE" > "$NOVO"
-  if grep -qE "^[[:space:]]*(https?://)?$DOMINIO([:, ]|\{|$)" "$NOVO"; then
-    rm -f "$NOVO"
-    erro "o $CADDYFILE ja tem um bloco para $DOMINIO feito a mao. Remova esse bloco ou me mande o arquivo."
-  fi
+  awk -v n="$NOME" 'index($0,"# >>> " n " ")==1{f=1} !f{print} $0=="# <<< " n{f=0}' "$CADDYFILE" > "$NOVO"
+  for d in "${DOMINIOS[@]}"; do
+    if grep -qE "^[[:space:]]*([^#[:space:]]+,[[:space:]]*)*(https?://)?${d//./\\.}([:, ]|\{|$)" "$NOVO"; then
+      rm -f "$NOVO"
+      erro "o $CADDYFILE ja tem outro bloco para $d. Remova esse bloco ou me mande o arquivo."
+    fi
+  done
   cat >> "$NOVO" <<EOF
 
-# >>> site-updown (gerado por instalar-site.sh - github.com/$REPO)
-$DOMINIO {
+# >>> $NOME (gerado por instalar-site.sh - github.com/$REPO)
+$(IFS=,; echo "${DOMINIOS[*]}" | sed 's/,/, /g') {
 	root * $DESTINO
 	encode zstd gzip
 
@@ -232,6 +272,7 @@ $DOMINIO {
 		X-Content-Type-Options nosniff
 		Referrer-Policy strict-origin-when-cross-origin
 		Strict-Transport-Security "$HSTS"
+$CADDY_NOINDEX
 	}
 	# /central = pagina de pagamento (Cielo): CSP propria; o resto do site, a minima
 	@central path /central /central/ /central/index.html
@@ -248,7 +289,7 @@ $CADDY_RO
 
 	file_server
 }
-# <<< site-updown
+# <<< $NOME
 EOF
   if ! caddy validate --config "$NOVO" --adapter caddyfile >/tmp/caddy-validate.log 2>&1; then
     tail -15 /tmp/caddy-validate.log; rm -f "$NOVO"
@@ -261,30 +302,31 @@ EOF
   fi
 
   verde "[4/5] Conferindo DNS..."
-  IP_PUB=$(curl -s4 --max-time 8 https://api.ipify.org || true)
-  IP_DNS=$(getent ahostsv4 "$DOMINIO" | awk 'NR==1{print $1}' || true)
-  echo "  IP publico deste servidor: ${IP_PUB:-?}"
-  echo "  $DOMINIO aponta para:      ${IP_DNS:-(ainda nao resolve)}"
+  mostra_dns
 
   verde "[5/5] Testando (o Caddy emite o HTTPS sozinho; pode levar ~1 min)..."
-  ok=0
-  for i in $(seq 1 18); do
-    cod=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 --resolve "$DOMINIO:443:127.0.0.1" "https://$DOMINIO/" || true)
-    [ "$cod" = 200 ] && { ok=1; break; }
-    sleep 5
-  done
-  if [ $ok = 1 ]; then
-    falhou=0
+  falhou=0; pendentes=""; tentativas=18   # espera total, somando todos os dominios
+  for d in "${DOMINIOS[@]}"; do
+    while :; do
+      cod=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 --resolve "$d:443:127.0.0.1" "https://$d/" || true)
+      [ "$cod" = 200 ] && break
+      [ "$tentativas" -gt 0 ] || break
+      tentativas=$((tentativas-1)); sleep 5
+    done
+    if [ "$cod" != 200 ]; then pendentes="$pendentes $d"; continue; fi
+    verde "  https://$d"
     for pg in / /planos /apps /empresa /sobre /contato /manual-do-cliente /trabalhe-conosco /images/logo.webp /images/grade/sbt.png; do
-      cod=$(curl -s -o /dev/null -w '%{http_code}' --resolve "$DOMINIO:443:127.0.0.1" "https://$DOMINIO$pg")
+      cod=$(curl -s -o /dev/null -w '%{http_code}' --resolve "$d:443:127.0.0.1" "https://$d$pg" || true)
       printf '  %-22s %s\n' "$pg" "$cod"; [ "$cod" = 200 ] || falhou=1
     done
-    [ $falhou = 0 ] || erro "alguma pagina nao respondeu 200 (veja acima)"
-    verde "Pronto: https://$DOMINIO"
+  done
+  [ $falhou = 0 ] || erro "alguma pagina nao respondeu 200 (veja acima)"
+  if [ -z "$pendentes" ]; then
+    verde "Pronto: $AMBIENTE no ar em $DOMINIO"
   else
-    amarelo "  O site ja esta configurado, mas o Caddy ainda nao conseguiu o certificado."
-    amarelo "  Confira: registro A '$DOMINIO' -> IP publico, portas 80/443 liberadas ate este servidor."
-    amarelo "  Log: journalctl -u caddy -n 40 --no-pager | grep -i $DOMINIO"
+    amarelo "  Configurado, mas ainda sem certificado:$pendentes"
+    amarelo "  Confira: esses dominios -> IP publico, portas 80/443 liberadas ate este servidor."
+    amarelo "  Log: journalctl -u caddy -n 40 --no-pager"
     amarelo "  Assim que o DNS propagar, o Caddy tenta de novo sozinho (nao precisa rodar o script)."
   fi
   exit 0
@@ -359,6 +401,7 @@ $LISTEN6
     add_header Referrer-Policy strict-origin-when-cross-origin always;
     add_header Strict-Transport-Security "$HSTS" always;
     add_header Content-Security-Policy "$CSP_SITE" always;
+$NGINX_NOINDEX
 }
 EOF
 fi
@@ -381,7 +424,7 @@ if ! grep -qF "$SNIP_CENTRAL" "$CONF"; then
   amarelo '      add_header Strict-Transport-Security "'"$HSTS"'" always;'
   amarelo "  e rode: nginx -t && systemctl reload nginx"
 fi
-ln -sf "$CONF" /etc/nginx/sites-enabled/site-updown
+ln -sf "$CONF" "/etc/nginx/sites-enabled/$NOME"
 nginx -t
 systemctl enable --now nginx >/dev/null 2>&1 || true
 systemctl reload nginx 2>/dev/null || nginx -s reload 2>/dev/null || nginx
@@ -391,7 +434,7 @@ verde "[4/5] Testando as paginas no proprio servidor..."
 falhou=0
 for pg in / /planos /apps /empresa /sobre /contato /manual-do-cliente /trabalhe-conosco /_astro/ /images/logo.webp /images/grade/sbt.png; do
   [ "$pg" = "/_astro/" ] && continue
-  cod=$(curl -s -o /dev/null -w '%{http_code}' -H "Host: $DOMINIO" "http://127.0.0.1$pg")
+  cod=$(curl -s -o /dev/null -w '%{http_code}' -H "Host: ${DOMINIOS[0]}" "http://127.0.0.1$pg")
   printf '  %-22s %s\n' "$pg" "$cod"
   [ "$cod" = 200 ] || falhou=1
 done
@@ -403,19 +446,17 @@ if [ "${SEM_SSL:-0}" = 1 ]; then
   exit 0
 fi
 verde "[5/5] Gerando certificado HTTPS (Let's Encrypt)..."
-IP_PUB=$(curl -s4 --max-time 8 https://api.ipify.org || true)
-IP_DNS=$(getent ahostsv4 "$DOMINIO" | awk 'NR==1{print $1}' || true)
-echo "  IP publico deste servidor: ${IP_PUB:-?}"
-echo "  $DOMINIO aponta para:      ${IP_DNS:-(ainda nao resolve)}"
-if [ -z "$IP_DNS" ]; then
+mostra_dns
+CB_DOM=()
+for d in "${DOMINIOS[@]}"; do
+  if getent ahostsv4 "$d" >/dev/null; then CB_DOM+=(-d "$d"); fi
+done
+if [ ${#CB_DOM[@]} = 0 ]; then
   amarelo "  O DNS ainda nao propagou. Crie o registro A e rode o mesmo comando de novo"
   exit 0
 fi
-if [ -n "$IP_PUB" ] && [ "$IP_PUB" != "$IP_DNS" ]; then
-  amarelo "  Atencao: o DNS aponta para $IP_DNS e este servidor sai pela internet como $IP_PUB."
-  amarelo "  Se houver NAT/firewall na frente, garanta que as portas 80 e 443 de $IP_DNS chegam aqui."
-fi
+amarelo "  O certificado so sai se todos os dominios acima ja chegarem neste servidor (portas 80 e 443)."
 if [ -n "$EMAIL" ]; then CB_MAIL=(--email "$EMAIL"); else CB_MAIL=(--register-unsafely-without-email); fi
-certbot --nginx -d "$DOMINIO" --non-interactive --agree-tos --redirect "${CB_MAIL[@]}"
+certbot --nginx "${CB_DOM[@]}" --non-interactive --agree-tos --redirect "${CB_MAIL[@]}"
 systemctl reload nginx 2>/dev/null || nginx -s reload 2>/dev/null || nginx
-verde "Pronto: https://$DOMINIO"
+verde "Pronto: $AMBIENTE no ar em $DOMINIO"

@@ -1,6 +1,11 @@
 # siteprov — Site da UpDown Internet
 
-Site institucional da **UpDown Internet**, publicado em **https://site.updown.com.br**.
+Site institucional da **UpDown Internet**, publicado em dois ambientes no mesmo servidor:
+
+| Ambiente | Endereços | Comando no servidor |
+|---|---|---|
+| **Prévia** | https://site.updown.com.br (fora dos buscadores) | `bash /root/instalar-site.sh` |
+| **Produção** | https://updown.com.br, https://upsolution.com.br, https://updowntelecom.com.br (com e sem `www`) | `AMBIENTE=producao bash /root/instalar-site.sh` |
 
 É um site estático, gerado com Astro. Não usa PHP nem banco de dados: o servidor só precisa entregar arquivos. Hospedado no servidor do projeto NIA (**UPT-UBUNTU01**), atrás do **Caddy**.
 
@@ -47,6 +52,13 @@ No cPanel da HostGator, em **Editor de Zona** → `updown.com.br`, crie:
 |---|---|---|---|
 | A | `site` | IP público do servidor | 300 |
 
+Para a **produção**, nas zonas `updown.com.br`, `upsolution.com.br` e `updowntelecom.com.br`, aponte `@` (o próprio domínio) e `www` para o IP público do servidor. Antes de trocar:
+
+- **não** altere os registros MX nem `mail` (e-mail);
+- `ftp`, `webmail` e outros que sejam CNAME do domínio principal vão junto com ele: troque-os antes por registros A com o IP atual da HostGator;
+- `www.updowntelecom.com.br` é CNAME para o Cloudflare Pages: apague o CNAME e crie o registro A;
+- `upsolution.com.br` hoje mostra o site da Up Solution, que sai do ar nesse endereço.
+
 Se o servidor estiver atrás de NAT, as portas **80** e **443** desse IP precisam chegar até ele (o certificado HTTPS depende da porta 80).
 
 ### 2. Instalar
@@ -61,8 +73,8 @@ EMAIL=comercial@updown.com.br bash /root/instalar-site.sh
 O script:
 
 1. vê quem está nas portas 80/443: **Caddy** (caso do UPT-UBUNTU01) ou nginx;
-2. baixa a pasta `site/` deste repositório e copia para `/var/www/site-updown`;
-3. **Caddy:** acrescenta um bloco `site.updown.com.br` ao Caddyfile (entre os marcadores `# >>> site-updown` e `# <<< site-updown`), valida com `caddy validate`, faz backup do Caddyfile e recarrega. Os outros sites do Caddy (como o NIA) não são alterados. O HTTPS é emitido e renovado pelo próprio Caddy;
+2. baixa a pasta `site/` deste repositório e copia para `/var/www/site-updown` (prévia) ou `/var/www/updown-producao` (produção);
+3. **Caddy:** acrescenta o bloco do ambiente ao Caddyfile (entre os marcadores `# >>> site-updown` ou `# >>> updown-producao` e o `# <<<` correspondente), valida com `caddy validate`, faz backup do Caddyfile e recarrega. Os outros sites do Caddy (como o NIA) não são alterados. O HTTPS é emitido e renovado pelo próprio Caddy;
    **nginx:** instala `nginx`/`certbot`, cria o site e emite o certificado com o certbot;
 4. testa todas as páginas.
 
@@ -72,24 +84,35 @@ Se o DNS ainda não tiver propagado, o site fica no ar em HTTP e o script avisa.
 
 | Variável | Padrão | Uso |
 |---|---|---|
-| `DOMINIO` | `site.updown.com.br` | publicar em outro domínio |
+| `AMBIENTE` | `previa` | `producao` publica nos domínios de produção |
+| `DOMINIO` | os do ambiente | publicar em outros domínios (separados por espaço) |
 | `EMAIL` | (vazio) | e-mail de avisos do Let's Encrypt |
 | `BRANCH` | `main` | publicar outro branch do repositório |
 | `SEM_SSL` | `0` | `1` pula o certificado HTTPS (só nginx) |
 | `CADDYFILE` | detectado | caminho do Caddyfile, se não for o padrão |
 
-Exemplo: `DOMINIO=www.updowntelecom.com.br EMAIL=comercial@updown.com.br bash /root/instalar-site.sh`
+Exemplo: `AMBIENTE=producao DOMINIO="updown.com.br www.updown.com.br" EMAIL=comercial@updown.com.br bash /root/instalar-site.sh`
 
 ## Atualizar o site
 
 1. Altere os arquivos dentro de `site/` e faça commit/push neste repositório.
-2. No console do servidor:
+2. No console do servidor, publique na prévia e confira em https://site.updown.com.br:
 
 ```bash
 bash /root/instalar-site.sh
 ```
 
-A versão anterior fica guardada em `/var/www/site-updown.anterior-AAAAMMDD-HHMMSS`.
+3. Aprovado, publique na produção:
+
+```bash
+AMBIENTE=producao bash /root/instalar-site.sh
+```
+
+Se o próprio `instalar-site.sh` mudou, baixe-o de novo antes (primeiro comando de "Instalar").
+
+O serviço da Central (`updown-central`) é um só para os dois ambientes, com o IXC e a Cielo reais: login e pagamento feitos na prévia são de verdade. Depois que a produção existe, só `AMBIENTE=producao` atualiza esse serviço; mudanças em `central/central_api.py` não passam pela prévia.
+
+A versão anterior fica guardada em `/var/www/site-updown.anterior-AAAAMMDD-HHMMSS` (na produção, `/var/www/updown-producao.anterior-...`; troque o nome nos comandos abaixo).
 
 ### Voltar para a versão anterior
 
@@ -103,10 +126,10 @@ mv /var/www/site-updown.anterior-AAAAMMDD-HHMMSS /var/www/site-updown
 
 | Item | Local |
 |---|---|
-| Arquivos publicados | `/var/www/site-updown` |
-| Configuração (Caddy) | bloco `# >>> site-updown` em `/etc/caddy/Caddyfile` |
+| Arquivos publicados | `/var/www/site-updown` (prévia) e `/var/www/updown-producao` (produção) |
+| Configuração (Caddy) | blocos `# >>> site-updown` e `# >>> updown-producao` em `/etc/caddy/Caddyfile` |
 | Backups do Caddyfile | `/etc/caddy/Caddyfile.bkp-AAAAMMDD-HHMMSS` |
-| Configuração (nginx) | `/etc/nginx/sites-available/site-updown` |
+| Configuração (nginx) | `/etc/nginx/sites-available/site-updown` e `updown-producao` |
 
 Comandos úteis (Caddy):
 
@@ -116,7 +139,7 @@ systemctl reload caddy                         # recarregar
 journalctl -u caddy -n 50 --no-pager           # log (certificado, erros)
 ```
 
-Para tirar o site do ar no Caddy: apague o bloco entre `# >>> site-updown` e `# <<< site-updown` no Caddyfile e rode `systemctl reload caddy`.
+Para tirar o site do ar no Caddy: apague o bloco do ambiente (de `# >>>` até `# <<<`) no Caddyfile e rode `systemctl reload caddy`.
 
 ## Hospedagem Apache (cPanel), se precisar
 
