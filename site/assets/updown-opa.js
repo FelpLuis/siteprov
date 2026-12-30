@@ -1,9 +1,14 @@
-/* UPDOWN — tela inicial do webchat Opa Suite com Nome e Telefone.
-   Substitui o "Continuar sem efetuar login" por um formulário curto; ao enviar,
-   abre o chat e manda a primeira mensagem com os dados para o atendente. */
+/* UPDOWN — tela inicial do webchat Opa Suite.
+   No site pede Nome e Telefone; na Central do Assinante (cliente logado) usa os dados do cadastro.
+   O chat do Opa roda num iframe de outro domínio, que não aceita dados da página: por isso a
+   conversa é aberta aqui, pelo mesmo socket que o iframe usa, e o iframe continua a mesma sessão. */
 (function () {
   'use strict';
   var KEY = 'updown-webchat-contato';
+  var OPA = 'https://opasuite.updown.com.br';
+  var CANAL = '6abd624bfe49f085ce460eb5';                // o mesmo do opa.init nas páginas
+  var K_SESSAO = 'opa-widget-session:' + CANAL, K_ATIVO = 'opa-widget-active:' + CANAL;   // chaves do próprio widget
+  var ESPERA = 12000;
 
   function mask(v) {
     var d = v.replace(/\D/g, '').slice(0, 11);
@@ -15,23 +20,45 @@
   function load() { try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { return {}; } }
   function save(o) { try { localStorage.setItem(KEY, JSON.stringify(o)); } catch (e) { /* modo privado */ } }
 
-  function waitSocket(opa, cb, tries) {
-    tries = tries || 0;
-    if (opa.socket && opa.socket.connected) return cb(true);
-    if (tries > 66) return cb(!!opa.socket);           // ~20 s
-    setTimeout(function () { waitSocket(opa, cb, tries + 1); }, 300);
+  function ler(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+
+  function carregaIo() {
+    if (window.io) return Promise.resolve();
+    return new Promise(function (ok, falha) {
+      var s = document.createElement('script');
+      s.src = OPA + '/socket.io/socket.io.min.js'; s.onload = ok; s.onerror = falha;
+      document.head.appendChild(s);
+    });
+  }
+
+  /* Abre o atendimento já com os dados. Se já houver um em andamento, não manda nada.
+     Sempre termina: em falha, o chat do Opa abre do jeito padrão. */
+  function iniciar(nome, msg) {
+    return carregaIo().then(function () {
+      return new Promise(function (fim) {
+        var q = { opa_tipo: 'page', opa_token: CANAL, opa_embed: 'true' }, sessao = ler(K_SESSAO), enviado = false;
+        if (sessao) q.opa_session = sessao;
+        var sk = window.io(OPA + '/webchat', { query: q, transports: ['websocket'], forceNew: true, reconnection: false });
+        var t = setTimeout(pronto, ESPERA);
+        function pronto() { clearTimeout(t); sk.disconnect(); fim(); }
+        sk.on('opa_session', function (v) { try { localStorage.setItem(K_SESSAO, v); } catch (e) { /* modo privado */ } });
+        sk.on('customer-service-status', function (d) {
+          if (enviado) { if (d.status === 'in-chat') pronto(); return; }
+          if ((d.status !== 'can-open' && d.status !== 'finished') || (d.login && d.login.allowed === false)) return pronto();
+          enviado = true;
+          sk.emit('mensagem', '', '', { tipo: 'texto', conteudo: msg, dadosLogin: { nomeUsuario: nome } });
+        });
+        sk.on('Message', function () { if (enviado) pronto(); });
+        sk.on('connect_error', pronto);
+        sk.on('error', pronto);
+      });
+    }).catch(function () { /* sem o socket: segue para o chat padrão */ });
   }
 
   var CSS = '' +
-    /* janela do chat com a cara da UPDOWN */
-    '.opa_chat.ud-chat{border-radius:18px!important;overflow:hidden!important;border:0!important;box-shadow:0 30px 70px -20px rgba(11,6,86,.55),0 0 0 1px rgba(0,4,255,.18)!important;font-family:Inter,system-ui,sans-serif!important}' +
-    '.opa_chat.ud-chat .opa_cabecalho{position:relative!important;background:linear-gradient(135deg,#0004FF,#110170)!important;min-height:46px}' +
-    '.opa_chat.ud-chat .opa_cabecalho::before{content:"Atendimento UPDOWN";position:absolute;left:16px;top:50%;transform:translateY(-50%);font:700 15px "Space Grotesk",Inter,sans-serif;color:#fff;pointer-events:none}' +
-    '.opa_chat.ud-chat .opa_cabecalho::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:linear-gradient(90deg,#00CEFF,#9B00FF)}' +
-    /* tela inicial: sem rolagem, formulario centralizado */
-    '.opa_corpo.ud-inicio{overflow:hidden!important;display:flex!important;flex-direction:column!important;justify-content:center!important;padding:0!important;background:#F4F6FF!important}' +
-    '.opa_corpo.ud-inicio>div:not(.div-logins){display:none!important}' +
-    '.opa_corpo.ud-inicio .div-logins{display:block!important;width:100%!important;height:auto!important;margin:0!important;padding:0!important;flex:0 0 auto!important;text-align:left!important}' +
+    '.ud-chat{position:fixed;right:20px;bottom:20px;z-index:100000;width:380px;max-width:calc(100vw - 40px);max-height:calc(100vh - 40px);overflow:auto;border-radius:18px;background:#F4F6FF;box-shadow:0 30px 70px -20px rgba(11,6,86,.55),0 0 0 1px rgba(0,4,255,.18);font-family:Inter,system-ui,sans-serif}' +
+    '.ud-chat header{display:flex;align-items:center;justify-content:space-between;padding:6px 8px 6px 16px;background:linear-gradient(135deg,#0004FF,#110170);border-bottom:2px solid #00CEFF;color:#fff;font:700 15px "Space Grotesk",Inter,sans-serif}' +
+    '.ud-chat header button{width:40px;height:40px;border:0;background:none;color:#fff;font-size:22px;line-height:1;cursor:pointer}' +
     '.ud-wc{box-sizing:border-box;width:100%;padding:16px 18px;font-family:Inter,system-ui,sans-serif;text-align:left;color:#110170}' +
     '.ud-wc *{box-sizing:border-box}' +
     '.ud-wc h3{margin:0;font:700 18px/1.2 "Space Grotesk",Inter,sans-serif;color:#110170}' +
@@ -43,73 +70,95 @@
     '.ud-wc .ud-err{font-size:12px;line-height:1.3;color:#C8102E}.ud-wc .ud-err:not(:empty){margin-top:4px}' +
     '.ud-wc button{width:100%;height:46px;margin-top:14px;border:0;border-radius:12px;background:linear-gradient(135deg,#2F7BFF,#0004FF);color:#fff;font:800 15px Inter,system-ui,sans-serif;cursor:pointer;box-shadow:0 12px 24px -12px #0004FF}' +
     '.ud-wc button[disabled]{opacity:.7;cursor:progress}' +
-    '.ud-wc .ud-id{display:flex;align-items:center;gap:8px;margin-top:8px;padding:8px 10px;border-radius:10px;background:#E8F7EE;color:#0B5A2A;font-size:12.5px;font-weight:700}' +
-    '.opa_corpo .div-logins .sem-login{display:none!important}';
+    '.ud-wc .ud-id{display:flex;align-items:center;gap:8px;margin-top:8px;padding:8px 10px;border-radius:10px;background:#E8F7EE;color:#0B5A2A;font-size:12.5px;font-weight:700}';
 
-  function form(opa) {
-    var box = opa.estrutura && opa.estrutura.logins;
-    if (!box || box.querySelector('.ud-wc')) return;
+  var painel = null, liberado = false;
+
+  function botaoOpa() { return document.querySelector('#opa-widget-root .opa-widget-button'); }
+  function fechar() {
+    if (!painel) return;
+    painel.remove(); painel = null;
+    var b = botaoOpa(); if (b) b.focus();
+  }
+  function abrirOpa() {
+    fechar();
+    // iframe de uma conversa anterior: recarrega para pegar a nova
+    var fr = document.querySelector('#opa-widget-root .opa-widget-frame');
+    if (fr) fr.src = fr.src;
+    var b = botaoOpa();
+    liberado = true;
+    if (b) b.click();
+    liberado = false;
+  }
+
+  function abrirPainel() {
+    if (painel) painel.remove();
     if (!document.getElementById('ud-wc-css')) {
       var st = document.createElement('style'); st.id = 'ud-wc-css'; st.textContent = CSS; document.head.appendChild(st);
     }
-    var cen = window.UpDownCentralContato || null;
-    if (opa.estrutura.chat) opa.estrutura.chat.classList.add('ud-chat');
-    if (opa.estrutura.corpo) opa.estrutura.corpo.classList.add('ud-inicio');
-    var prev = cen ? { nome: cen.nome, telefone: cen.telefone || load().telefone } : load();
-    var f = document.createElement('form');
-    f.className = 'ud-wc';
-    f.noValidate = true;
-    f.innerHTML =
-      '<h3>Fale com a UPDOWN</h3>' +
-      (cen ? '<div class="ud-id">✓ Você está identificado como cliente nº ' + String(cen.id).replace(/[^0-9]/g, '') + '</div>' : '<p>Informe seus dados para começarmos.</p>') +
-      '<label for="ud-wc-nome">Nome</label><input id="ud-wc-nome" name="nome" autocomplete="name" placeholder="Seu nome" required>' +
-      '<div class="ud-err" id="ud-wc-nome-err" aria-live="polite"></div>' +
-      '<label for="ud-wc-tel">Telefone / WhatsApp</label><input id="ud-wc-tel" name="telefone" type="tel" inputmode="tel" autocomplete="tel" placeholder="(13) 99999-9999" required>' +
-      '<div class="ud-err" id="ud-wc-tel-err" aria-live="polite"></div>' +
-      '<button type="submit">Iniciar atendimento</button>';
-    box.insertBefore(f, box.firstChild);
+    var logado = !!window.UpDownCentralContato;
+    painel = document.createElement('div');
+    painel.className = 'ud-chat';
+    painel.setAttribute('role', 'dialog');
+    painel.setAttribute('aria-label', 'Atendimento UPDOWN');
+    painel.innerHTML = '<header><span>Atendimento UPDOWN</span><button type="button" aria-label="Fechar">×</button></header>' +
+      '<form class="ud-wc" novalidate><h3>Fale com a UPDOWN</h3>' +
+      (logado ? '<div class="ud-id"></div>' :
+        '<p>Informe seus dados para começarmos.</p>' +
+        '<label for="ud-wc-nome">Nome</label><input id="ud-wc-nome" name="nome" autocomplete="name" placeholder="Seu nome" required aria-describedby="ud-wc-nome-err">' +
+        '<div class="ud-err" id="ud-wc-nome-err" aria-live="polite"></div>' +
+        '<label for="ud-wc-tel">Telefone / WhatsApp</label><input id="ud-wc-tel" name="telefone" type="tel" inputmode="tel" autocomplete="tel" placeholder="(13) 99999-9999" required aria-describedby="ud-wc-tel-err">' +
+        '<div class="ud-err" id="ud-wc-tel-err" aria-live="polite"></div>') +
+      '<button type="submit">Iniciar atendimento</button></form>';
+    document.body.appendChild(painel);
+    painel.querySelector('header button').addEventListener('click', fechar);
+    painel.addEventListener('keydown', function (e) { if (e.key === 'Escape') fechar(); });
 
-    var nome = f.querySelector('#ud-wc-nome'), tel = f.querySelector('#ud-wc-tel'), bt = f.querySelector('button');
-    if (prev.nome) nome.value = prev.nome;
-    if (prev.telefone) tel.value = mask(prev.telefone);
-    tel.addEventListener('input', function () { tel.value = mask(tel.value); });
-    setTimeout(function () { (nome.value ? tel : nome).focus(); }, 50);
+    var f = painel.querySelector('form'), nome = f.querySelector('#ud-wc-nome'), tel = f.querySelector('#ud-wc-tel'), bt = f.querySelector('button');
+    if (logado) {
+      f.querySelector('.ud-id').textContent = '✓ ' + window.UpDownCentralContato.nome + ' · cliente nº ' + window.UpDownCentralContato.id;
+      bt.focus();
+    } else {
+      var prev = load();
+      if (prev.nome) nome.value = prev.nome;
+      if (prev.telefone) tel.value = mask(prev.telefone);
+      tel.addEventListener('input', function () { tel.value = mask(tel.value); });
+      (nome.value ? tel : nome).focus();
+    }
 
-    function err(el, id, msg) {
+    function err(el, msg) {
       el.setAttribute('aria-invalid', msg ? 'true' : 'false');
-      f.querySelector('#' + id).textContent = msg || '';
+      f.querySelector('#' + el.id + '-err').textContent = msg;
+      return !msg;
     }
     f.addEventListener('submit', function (e) {
       e.preventDefault();
-      var n = nome.value.trim(), d = tel.value.replace(/\D/g, '');
-      var ok = true;
-      if (n.length < 2) { err(nome, 'ud-wc-nome-err', 'Digite seu nome.'); ok = false; } else err(nome, 'ud-wc-nome-err', '');
-      if (d.length < 10) { err(tel, 'ud-wc-tel-err', 'Digite o telefone com DDD.'); ok = false; } else err(tel, 'ud-wc-tel-err', '');
-      if (!ok) return;
-      if (!window.UpDownCentralContato) save({ nome: n, telefone: d });
+      var c = window.UpDownCentralContato, n, msg;
+      if (!!c !== logado) return abrirPainel();          // entrou ou saiu da Central com o painel aberto
+      if (c) {
+        n = c.nome;
+        msg = 'Olá! Estou na Central do Assinante da UPDOWN.\nNome: ' + n + (c.telefone ? '\nTelefone: ' + mask(c.telefone) : '') +
+          '\nCliente IXC nº ' + c.id + (c.documento ? '\nDocumento: ' + c.documento : '') + (c.contratos ? '\nContrato(s): ' + c.contratos : '');
+      } else {
+        n = nome.value.trim();
+        var d = tel.value.replace(/\D/g, '');
+        var okNome = err(nome, n.length < 2 ? 'Digite seu nome.' : ''), okTel = err(tel, d.length < 10 ? 'Digite o telefone com DDD.' : '');
+        if (!okNome || !okTel) return;
+        save({ nome: n, telefone: d });
+        msg = 'Olá! Vim pelo site da UPDOWN.\nNome: ' + n + '\nTelefone: ' + mask(d);
+      }
       bt.disabled = true; bt.textContent = 'Conectando...';
-      waitSocket(opa, function () {
-        if (opa.estrutura.corpo) opa.estrutura.corpo.classList.remove('ud-inicio');
-        if (box.parentNode) box.parentNode.removeChild(box);
-        opa.chat_rodape();
-        var msg = 'Olá! Vim pelo site da UPDOWN.<br>Nome: ' + n.replace(/</g, '&lt;') + '<br>Telefone: ' + mask(d);
-        var c2 = window.UpDownCentralContato;
-        if (c2) msg = 'Olá! Estou na Central do Assinante da UPDOWN.<br>Nome: ' + n.replace(/</g, '&lt;') + '<br>Telefone: ' + mask(d) + '<br>Cliente IXC nº ' + c2.id + (c2.documento ? '<br>Documento: ' + c2.documento : '') + (c2.contratos ? '<br>Contrato(s): ' + c2.contratos : '');
-        setTimeout(function () {
-          try { opa.socket.emit('mensagem', '', '', { tipo: 'texto', conteudo: msg.replace(/<br>/g, '\n') }); } catch (er) { /* sem conexão */ }
-        }, 400);
-      });
+      iniciar(n, msg).then(abrirOpa);
     });
   }
 
   window.UpDownOpaPatch = function (opa) {
     if (!opa || opa.__ud) return;
     opa.__ud = true;
-    var chat = opa.chat;
-    opa.chat = function () {
-      var r = chat.apply(opa, arguments);
-      form(opa);
-      return r;
-    };
+    document.addEventListener('click', function (e) {
+      if (liberado || ler(K_ATIVO) === '1' || !e.target.closest || !e.target.closest('#opa-widget-root .opa-widget-button')) return;
+      e.preventDefault(); e.stopPropagation();
+      abrirPainel();
+    }, true);
   };
 })();
